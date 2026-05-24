@@ -1,0 +1,10 @@
+dist/
+local/*
+!local/README.md
+.env
+.env.*
+.mcp.json
+*.log
+*.tmp
+.DS_Store
+

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+  echo "Usage: scripts/leak-scan <path> [path ...]" >&2
+  exit 2
+fi
+
+PATTERN='(glpat-[A-Za-z0-9_-]{20,}|lin_api_[A-Za-z0-9_-]+|figd_[A-Za-z0-9_-]+|xox[baprs]-[A-Za-z0-9-]+|ntn_[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]+|/Users/[^[:space:]]+/Desktop/Code|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|OLD_COMPANY_NAME|FOREIGN-[0-9]+|\b(P11|Omega|Vultisig|Hyperliquid|quantum-vault|libqc|tradeonapex)\b)'
+
+STATUS=0
+for target in "$@"; do
+  if [ ! -e "$target" ]; then
+    echo "Missing path: $target" >&2
+    STATUS=2
+    continue
+  fi
+
+  if [ -d "$target" ]; then
+    if rg -n --hidden -S \
+      --glob '!fixtures/leak-scan/bad.txt' \
+      --glob '!scripts/leak-scan' \
+      --glob '!.git/**' \
+      -e "$PATTERN" "$target"; then
+      STATUS=1
+    fi
+  else
+    if rg -n --hidden -S -e "$PATTERN" "$target"; then
+      STATUS=1
+    fi
+  fi
+done
+
+if [ "$STATUS" -eq 0 ]; then
+  echo "Leak scan passed."
+else
+  echo "Leak scan failed." >&2
+fi
+
+exit "$STATUS"

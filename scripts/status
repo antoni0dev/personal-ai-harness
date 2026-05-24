@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+"$ROOT/scripts/render" >/dev/null
+
+CURSOR_RULES="${CURSOR_RULES_DIR:-$HOME/.cursor/rules}"
+CURSOR_SKILLS="${CURSOR_SKILLS_DIR:-$HOME/.cursor/skills}"
+CURSOR_AGENTS="${CURSOR_AGENTS_DIR:-$HOME/.cursor/agents}"
+CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+
+echo "Generated output:"
+find "$ROOT/dist" -type f | sed "s#^$ROOT/##" | sort
+
+echo
+echo "Cursor rule changes:"
+while IFS= read -r generated; do
+  name="$(basename "$generated")"
+  target="$CURSOR_RULES/$name"
+  if [ ! -f "$target" ]; then
+    echo "ADD $target"
+  elif ! cmp -s "$generated" "$target"; then
+    echo "UPDATE $target"
+  else
+    echo "OK $target"
+  fi
+done < <(find "$ROOT/dist/cursor/rules" -type f | sort)
+
+echo
+echo "Cursor skill changes:"
+while IFS= read -r skill; do
+  name="$(basename "$(dirname "$skill")")"
+  target="$CURSOR_SKILLS/$name/SKILL.md"
+  if [ ! -f "$target" ]; then
+    echo "ADD $target"
+  elif ! cmp -s "$skill" "$target"; then
+    echo "UPDATE $target"
+  else
+    echo "OK $target"
+  fi
+done < <(find "$ROOT/dist/cursor/skills" -name SKILL.md | sort)
+
+echo
+echo "Cursor agent changes:"
+while IFS= read -r agent; do
+  name="$(basename "$agent")"
+  target="$CURSOR_AGENTS/$name"
+  if [ ! -f "$target" ]; then
+    echo "ADD $target"
+  elif ! cmp -s "$agent" "$target"; then
+    echo "UPDATE $target"
+  else
+    echo "OK $target"
+  fi
+done < <(find "$ROOT/dist/cursor/agents" -type f -name '*.md' | sort)
+
+echo
+echo "Codex changes:"
+if [ ! -f "$CODEX_HOME/AGENTS.md" ]; then
+  echo "ADD $CODEX_HOME/AGENTS.md"
+elif ! cmp -s "$ROOT/dist/codex/AGENTS.md" "$CODEX_HOME/AGENTS.md"; then
+  echo "UPDATE $CODEX_HOME/AGENTS.md (sync will create a timestamped backup)"
+else
+  echo "OK $CODEX_HOME/AGENTS.md"
+fi
+
+while IFS= read -r skill; do
+  name="$(basename "$(dirname "$skill")")"
+  target="$CODEX_HOME/skills/$name/SKILL.md"
+  if [ ! -f "$target" ]; then
+    echo "ADD $target"
+  elif ! cmp -s "$skill" "$target"; then
+    echo "UPDATE $target"
+  else
+    echo "OK $target"
+  fi
+done < <(find "$ROOT/dist/codex/skills" -name SKILL.md | sort)

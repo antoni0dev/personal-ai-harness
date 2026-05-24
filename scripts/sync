@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+"$ROOT/scripts/render"
+
+CURSOR_RULES="${CURSOR_RULES_DIR:-$HOME/.cursor/rules}"
+CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
+CURSOR_SKILLS="${CURSOR_SKILLS_DIR:-$CURSOR_HOME/skills}"
+CURSOR_AGENTS="${CURSOR_AGENTS_DIR:-$CURSOR_HOME/agents}"
+CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+STAMP="$(date +%Y%m%d%H%M%S)"
+
+mkdir -p "$CURSOR_RULES" "$CURSOR_SKILLS" "$CURSOR_AGENTS" "$CODEX_HOME/skills"
+
+find "$ROOT/dist/cursor/rules" -type f -name '*.mdc' -print0 |
+  while IFS= read -r -d '' file; do
+    cp "$file" "$CURSOR_RULES/$(basename "$file")"
+  done
+
+find "$ROOT/dist/cursor/skills" -mindepth 1 -maxdepth 1 -type d -print0 |
+  while IFS= read -r -d '' skill; do
+    name="$(basename "$skill")"
+    if [ -d "$CURSOR_SKILLS/$name" ]; then
+      backup="$CURSOR_SKILLS/$name.ai-harness-backup-$STAMP"
+      rm -rf "$backup"
+      cp -R "$CURSOR_SKILLS/$name" "$backup"
+    fi
+    rm -rf "$CURSOR_SKILLS/$name"
+    mkdir -p "$CURSOR_SKILLS/$name"
+    cp -R "$skill/." "$CURSOR_SKILLS/$name/"
+  done
+
+find "$ROOT/dist/cursor/agents" -type f -name '*.md' -print0 |
+  while IFS= read -r -d '' agent; do
+    target="$CURSOR_AGENTS/$(basename "$agent")"
+    if [ -f "$target" ] && ! cmp -s "$agent" "$target"; then
+      cp "$target" "$target.ai-harness-backup-$STAMP"
+    fi
+    cp "$agent" "$target"
+  done
+
+if [ -f "$ROOT/dist/cursor/global-cursorignore" ]; then
+  cp "$ROOT/dist/cursor/global-cursorignore" "$CURSOR_HOME/global-cursorignore"
+fi
+
+printf '%s\n' "$ROOT" > "$CURSOR_HOME/.ai-harness-source"
+
+if [ -f "$CODEX_HOME/AGENTS.md" ] && ! cmp -s "$ROOT/dist/codex/AGENTS.md" "$CODEX_HOME/AGENTS.md"; then
+  cp "$CODEX_HOME/AGENTS.md" "$CODEX_HOME/AGENTS.md.ai-harness-backup-$STAMP"
+fi
+cp "$ROOT/dist/codex/AGENTS.md" "$CODEX_HOME/AGENTS.md"
+
+find "$ROOT/dist/codex/skills" -mindepth 1 -maxdepth 1 -type d -print0 |
+  while IFS= read -r -d '' skill; do
+    name="$(basename "$skill")"
+    if [ -d "$CODEX_HOME/skills/$name" ]; then
+      backup="$CODEX_HOME/skills/$name.ai-harness-backup-$STAMP"
+      rm -rf "$backup"
+      cp -R "$CODEX_HOME/skills/$name" "$backup"
+    fi
+    rm -rf "$CODEX_HOME/skills/$name"
+    mkdir -p "$CODEX_HOME/skills/$name"
+    cp -R "$skill/." "$CODEX_HOME/skills/$name/"
+  done
+
+echo "Synced generated Cursor rules and Codex files."

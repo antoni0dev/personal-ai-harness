@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+check_command() {
+  if command -v "$1" >/dev/null 2>&1; then
+    echo "OK command: $1"
+  else
+    echo "MISSING command: $1"
+  fi
+}
+
+check_env() {
+  if [ -n "${!1:-}" ]; then
+    echo "OK env: $1 is set"
+  else
+    echo "MISSING env: $1"
+  fi
+}
+
+check_command git
+check_command rg
+check_command jq
+check_command node
+check_command glab
+check_command cursor-agent
+check_command codex
+
+check_env GITLAB_TOKEN
+check_env LINEAR_API_KEY
+check_env FIGMA_TOKEN
+check_env NOTION_TOKEN
+check_env SLACK_TOKEN
+check_env OPENAI_API_KEY
+check_env ANTHROPIC_API_KEY
+
+echo "No token values were printed."
+

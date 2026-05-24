@@ -1,0 +1,17 @@
+This fixture must fail leak-scan.
+
+Fake token examples:
+glpat-1234567890abcdef1234567890
+lin_api_1234567890abcdef
+figd_1234567890abcdef
+xoxb-1234567890-1234567890-abcdef
+ntn_1234567890abcdef
+sk-1234567890abcdef1234567890abcdef
+sk-ant-1234567890abcdef1234567890abcdef
+
+Fake prior-workspace examples:
+OLD_COMPANY_NAME
+FOREIGN-123
+/Users/example/Desktop/Code/old-workspace
+person@example.com
+

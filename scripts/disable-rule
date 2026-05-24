@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 1 ]; then
+  echo "Usage: scripts/disable-rule <rule-or-skill-name>" >&2
+  exit 2
+fi
+
+NAME="$1"
+CURSOR_RULES="${CURSOR_RULES_DIR:-$HOME/.cursor/rules}"
+CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+
+mkdir -p "$CURSOR_RULES.disabled" "$CODEX_HOME/skills.disabled"
+
+if [ -f "$CURSOR_RULES/$NAME.mdc" ]; then
+  mv "$CURSOR_RULES/$NAME.mdc" "$CURSOR_RULES.disabled/$NAME.mdc"
+  echo "Disabled Cursor rule $NAME"
+fi
+
+if [ -d "$CODEX_HOME/skills/$NAME" ]; then
+  mv "$CODEX_HOME/skills/$NAME" "$CODEX_HOME/skills.disabled/$NAME"
+  echo "Disabled Codex skill $NAME"
+fi
+

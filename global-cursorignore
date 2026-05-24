@@ -1,0 +1,15 @@
+# Foreign AI tool configuration files.
+# Syncs to cursor.general.globalCursorIgnoreList when supported.
+
+.claude/
+.codex/
+AGENTS.md
+CLAUDE.md
+.windsurfrules
+.codeiumrc
+.continue/
+.aider*
+.bolt/
+.sourcegraph/
+.github/copilot-instructions.md
+
