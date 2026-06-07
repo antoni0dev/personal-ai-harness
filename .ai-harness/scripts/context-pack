@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const { execSync } = require("child_process");
+
+const run = (cmd) => {
+  try {
+    return execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+const root = run("git rev-parse --show-toplevel") || process.cwd();
+const rel = (p) => path.relative(root, p) || ".";
+const exists = (p) => fs.existsSync(path.join(root, p));
+const list = (dir) => {
+  const full = path.join(root, dir);
+  if (!fs.existsSync(full)) return [];
+  return fs.readdirSync(full).sort();
+};
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+const packageJson = readJson("package.json");
+const scripts = packageJson?.scripts ? Object.keys(packageJson.scripts).sort() : [];
+
+const likelyPaths = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".claude/CLAUDE.md",
+  ".codex/AGENTS.md",
+  ".mcp.json",
+  "package.json",
+  "justfile",
+  "Justfile",
+  "Makefile",
+  "proto",
+  "openapi.json",
+  "openapi.yaml",
+  "src/api",
+  "src/api/generated",
+  "ts",
+  "rs",
+].filter(exists);
+
+const assistantConfig = [
+  [".claude/settings.json", exists(".claude/settings.json")],
+  [".claude/settings.local.json", exists(".claude/settings.local.json")],
+  [".claude/hooks", exists(".claude/hooks")],
+  [".claude/skills", exists(".claude/skills")],
+  [".cursor/rules", exists(".cursor/rules")],
+  [".cursor/skills", exists(".cursor/skills")],
+  [".agents/skills", exists(".agents/skills")],
+  [".codex/agents", exists(".codex/agents")],
+].filter(([, ok]) => ok).map(([name]) => name);
+
+const riskySurfaces = [
+  "auth",
+  "security",
+  "wallet",
+  "vault",
+  "crypto",
+  "trading",
+  "orders",
+  "payments",
+  "mutations",
+  "websocket",
+  "stream",
+  "proto",
+  "generated",
+  "providers",
+  "storage",
+].filter((needle) => run(`find . -maxdepth 4 -type d -iname '*${needle}*' 2>/dev/null | head -1`));
+
+const branch = run("git branch --show-current") || "(detached or not git)";
+const status = run("git status --short");
+
+console.log(`# Context Pack`);
+console.log(``);
+console.log(`Root: ${root}`);
+console.log(`Branch: ${branch}`);
+console.log(`Dirty files: ${status ? status.split("\n").length : 0}`);
+if (status) {
+  console.log(``);
+  console.log(`## Git Status`);
+  console.log(status);
+}
+console.log(``);
+console.log(`## Repo Instructions / Sources`);
+for (const p of likelyPaths) console.log(`- ${p}`);
+console.log(``);
+console.log(`## Assistant Harness`);
+for (const p of assistantConfig) console.log(`- ${p}`);
+if (exists(".claude/hooks")) console.log(`- Claude hooks: ${list(".claude/hooks").join(", ") || "(none)"}`);
+if (exists(".claude/skills")) console.log(`- Claude skills: ${list(".claude/skills").length}`);
+if (exists(".agents/skills")) console.log(`- Codex skills: ${list(".agents/skills").length}`);
+if (exists(".cursor/rules")) console.log(`- Cursor rules: ${list(".cursor/rules").length}`);
+console.log(``);
+console.log(`## Package / Check Commands`);
+if (scripts.length) {
+  for (const name of scripts.filter((s) => /check|test|lint|type|build|codegen|proto|verify/.test(s))) {
+    console.log(`- yarn ${name}`);
+  }
+}
+if (exists("justfile") || exists("Justfile")) {
+  console.log(`- just --list`);
+}
+console.log(``);
+console.log(`## Risky Surfaces Detected`);
+if (riskySurfaces.length) {
+  for (const item of riskySurfaces) console.log(`- ${item}`);
+} else {
+  console.log(`- none detected by shallow scan`);
+}
+console.log(``);
+console.log(`## Planning Checkpoint Required`);
+console.log(`Answer before complex edits: source of truth, boundary, state/cache owner, failure modes, symmetry, verification.`);
+console.log(``);
+console.log(`## Local Evidence`);
+console.log(`Ledger dir: ${rel(path.join(root, ".ai-harness/local/ledgers"))}`);

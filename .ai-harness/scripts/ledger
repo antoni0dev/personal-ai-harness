@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const { execSync } = require("child_process");
+
+const run = (cmd) => {
+  try {
+    return execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+const root = run("git rev-parse --show-toplevel") || process.cwd();
+const localDir = path.join(root, ".ai-harness/local");
+const ledgerDir = path.join(localDir, "ledgers");
+const sessionDir = path.join(localDir, "session");
+const currentFile = path.join(sessionDir, "current-ledger");
+const cmd = process.argv[2] || "help";
+const args = process.argv.slice(3);
+
+const ensure = () => {
+  fs.mkdirSync(ledgerDir, { recursive: true });
+  fs.mkdirSync(sessionDir, { recursive: true });
+};
+
+const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+const slug = (value) => String(value || "task").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64) || "task";
+const current = () => fs.existsSync(currentFile) ? fs.readFileSync(currentFile, "utf8").trim() : "";
+const append = (file, text) => fs.appendFileSync(file, text.endsWith("\n") ? text : `${text}\n`);
+const marker = (name) => path.join(sessionDir, `${name}.ok`);
+
+if (cmd === "help") {
+  console.log("usage: ledger init <task> | latest | list | track-edit <file> | mark-review <name> | mark-verify <command> | reset");
+  process.exit(0);
+}
+
+ensure();
+
+if (cmd === "init") {
+  const task = args.join(" ") || "Untitled task";
+  const file = path.join(ledgerDir, `${stamp()}-${slug(task)}.md`);
+  const body = [
+    `Task: ${task}`,
+    `Source of truth:`,
+    `Boundary:`,
+    `State/cache owner:`,
+    `Files touched:`,
+    `Patterns used:`,
+    `Risks considered:`,
+    `Reviews required:`,
+    `Reviews completed:`,
+    `Tests run:`,
+    `Checks skipped:`,
+    `Follow-ups:`,
+    ``,
+  ].join("\n");
+  // A new task invalidates any prior review/verify/edit approvals.
+  for (const name of ["review", "verify", "edit"]) {
+    fs.rmSync(marker(name), { force: true });
+  }
+  fs.writeFileSync(file, body);
+  fs.writeFileSync(currentFile, file);
+  fs.writeFileSync(marker("ledger"), new Date().toISOString());
+  console.log(file);
+  process.exit(0);
+}
+
+if (cmd === "latest") {
+  console.log(current());
+  process.exit(0);
+}
+
+if (cmd === "list") {
+  for (const file of fs.readdirSync(ledgerDir).sort()) console.log(path.join(ledgerDir, file));
+  process.exit(0);
+}
+
+if (cmd === "track-edit") {
+  // Stamp the edit marker even without an active ledger so finish-gate can tell
+  // whether review/verify happened AFTER the most recent change.
+  fs.writeFileSync(marker("edit"), new Date().toISOString());
+  const file = current();
+  if (!file) process.exit(0);
+  for (const edited of args) append(file, `- edited: ${edited}`);
+  process.exit(0);
+}
+
+if (cmd === "mark-review") {
+  const review = args.join(" ") || "manual-review";
+  const file = current();
+  if (file) append(file, `- review: ${review}`);
+  fs.writeFileSync(marker("review"), new Date().toISOString());
+  console.log(`review marked: ${review}`);
+  process.exit(0);
+}
+
+if (cmd === "mark-verify") {
+  const check = args.join(" ") || "manual-verification";
+  const file = current();
+  if (file) append(file, `- verified: ${check}`);
+  fs.writeFileSync(marker("verify"), new Date().toISOString());
+  console.log(`verification marked: ${check}`);
+  process.exit(0);
+}
+
+if (cmd === "reset") {
+  for (const name of ["ledger", "review", "verify", "edit"]) {
+    fs.rmSync(marker(name), { force: true });
+  }
+  fs.rmSync(currentFile, { force: true });
+  console.log("ledger session reset");
+  process.exit(0);
+}
+
+console.error(`unknown ledger command: ${cmd}`);
+process.exit(1);

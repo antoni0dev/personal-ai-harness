@@ -1,0 +1,6 @@
+# Local-private runtime state - never commit
+.ai-harness/local/
+**/*.local.*
+
+# OS noise
+.DS_Store

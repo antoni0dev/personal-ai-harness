@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const { execSync } = require("child_process");
+
+const run = (cmd) => {
+  try {
+    return execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+const argPaths = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+const stdin = fs.fstatSync(0).isFIFO() ? fs.readFileSync(0, "utf8").trim() : "";
+
+// Working-tree + staged changes (uncommitted work).
+const workingDiff = run("git diff --name-only HEAD");
+// Committed-but-unmerged work: diff this branch against its base, so PR-time
+// gating sees risk even when everything is already committed.
+const upstream = run("git rev-parse --abbrev-ref --symbolic-full-name @{u}");
+const base =
+  upstream ||
+  (run("git rev-parse --verify --quiet origin/HEAD") && "origin/HEAD") ||
+  (run("git rev-parse --verify --quiet main") && "main") ||
+  (run("git rev-parse --verify --quiet master") && "master") ||
+  "";
+const branchDiff = base ? run(`git diff --name-only ${base}...HEAD`) : "";
+const diffPaths = [workingDiff, branchDiff].filter(Boolean).join("\n");
+
+const paths = Array.from(new Set(
+  (argPaths.length ? argPaths : stdin ? stdin.split(/\r?\n/) : diffPaths.split(/\r?\n/))
+    .map((p) => p.trim())
+    .filter(Boolean)
+));
+
+const has = (re) => paths.some((p) => re.test(p));
+const reviews = new Set();
+const checks = new Set();
+let riskScore = 0;
+
+if (has(/\.(ts|tsx|js|jsx)$/)) {
+  checks.add("typecheck");
+  riskScore += 1;
+}
+if (has(/\.(test|spec|e2e)\.(ts|tsx|js|jsx)$/)) checks.add("test");
+if (has(/(^|\/)(proto|schemas?|openapi|api\/generated|generated-client|sdk)(\/|$)|\.(proto|yaml|yml|json)$/i)) {
+  reviews.add("generated-boundary");
+  checks.add("contract-check");
+  riskScore += 2;
+}
+if (has(/trading|trade|order|orders|perps|position|portfolio|prediction|market|exchange|payment|transfer|mutation/i)) {
+  reviews.add("mutation-safety");
+  reviews.add("security");
+  checks.add("targeted-tests");
+  riskScore += 4;
+}
+if (has(/auth|session|permission|rbac|secret|token|wallet|vault|crypto|key|kms|signature/i)) {
+  reviews.add("security");
+  riskScore += 4;
+}
+if (has(/websocket|socket|stream|subscription|channel|realtime|datastream|live/i)) {
+  reviews.add("live-sync");
+  checks.add("targeted-tests");
+  riskScore += 3;
+}
+if (has(/query|react-query|cache|invalidate|api-client|connect-rpc|rpc|orval/i)) {
+  reviews.add("async-query-cache");
+  riskScore += 2;
+}
+if (has(/provider|context|zustand|store|state|storage|local-storage|persistent/i)) {
+  reviews.add("provider-topology");
+  riskScore += 2;
+}
+if (has(/resolver|mapper|mapping|status|kind|type|discriminant|match/i)) {
+  reviews.add("resolver-exhaustiveness");
+  riskScore += 2;
+}
+if (has(/(^|\/)(AGENTS\.md|CLAUDE\.md|\.ai-harness|\.claude|\.cursor|\.codex|\.agents|\.mcp\.json)(\/|$)/)) {
+  reviews.add("workspace-isolation");
+  checks.add("leak-scan");
+  riskScore += 3;
+}
+
+const riskLevel = riskScore >= 5 ? "high" : riskScore >= 2 ? "medium" : "low";
+
+console.log(JSON.stringify({
+  riskLevel,
+  requiredReviews: Array.from(reviews).sort(),
+  requiredChecks: Array.from(checks).sort(),
+  paths,
+}, null, 2));

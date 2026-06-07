@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const { execSync } = require("child_process");
+
+const run = (cmd) => {
+  try {
+    return execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+const root = run("git rev-parse --show-toplevel") || process.cwd();
+const router = path.join(root, ".ai-harness/scripts/review-router");
+const sessionDir = path.join(root, ".ai-harness/local/session");
+const mode = process.argv.includes("--advisory") ? "advisory" : "block";
+const pathArgs = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+
+const quotedPaths = pathArgs.map((arg) => `"${arg.replace(/"/g, '\\"')}"`).join(" ");
+const routeRaw = fs.existsSync(router) ? run(`"${router}" ${quotedPaths}`) : "{}";
+let route = {};
+try {
+  route = JSON.parse(routeRaw || "{}");
+} catch {
+  route = {};
+}
+
+const risky = route.riskLevel === "medium" || route.riskLevel === "high";
+if (!risky) process.exit(0);
+
+const markerTime = (name) => {
+  try {
+    return fs.statSync(path.join(sessionDir, `${name}.ok`)).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+// review/verify must be at least as new as the most recent tracked edit, so a
+// later edit re-arms the gate (stale approvals from a prior change do not count).
+const editTime = markerTime("edit");
+const fresh = (name) => {
+  const t = markerTime(name);
+  return t > 0 && t >= editTime;
+};
+const missing = [];
+if (markerTime("ledger") === 0) missing.push("evidence ledger");
+if (!fresh("review")) missing.push("fresh review marker (after last edit)");
+if (!fresh("verify")) missing.push("fresh verification marker (after last edit)");
+
+if (missing.length === 0) process.exit(0);
+
+const message = [
+  `AI harness finish gate: risky changes are missing ${missing.join(", ")}.`,
+  `Risk level: ${route.riskLevel || "unknown"}`,
+  `Required reviews: ${(route.requiredReviews || []).join(", ") || "none"}`,
+  `Required checks: ${(route.requiredChecks || []).join(", ") || "none"}`,
+  `Use: .ai-harness/scripts/ledger init "<task>"`,
+  `Use: .ai-harness/scripts/ledger mark-review <review-name>`,
+  `Use: .ai-harness/scripts/ledger mark-verify <command>`,
+].join("\n");
+
+console.error(message);
+process.exit(mode === "advisory" ? 0 : 2);

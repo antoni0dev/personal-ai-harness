@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+TERMS_FILE="$ROOT/.ai-harness/local/leak-terms.txt"
+
+scan_targets=()
+for target in .ai-harness .claude .cursor .codex .agents AGENTS.md CLAUDE.md; do
+  if [ -e "$ROOT/$target" ]; then
+    scan_targets+=("$ROOT/$target")
+  fi
+done
+
+# Nothing harness-related to scan in this repo - treat as clean (avoids an
+# unbound-array error under `set -u` on older bash where "${arr[@]}" is empty).
+if [ "${#scan_targets[@]}" -eq 0 ]; then
+  echo "leak-scan: clean (no harness targets)"
+  exit 0
+fi
+
+failures=0
+
+if [ -f "$TERMS_FILE" ]; then
+  while IFS= read -r term; do
+    term="$(printf '%s' "$term" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    [ -z "$term" ] && continue
+    case "$term" in \#*) continue ;; esac
+    if grep -rInF --exclude-dir=worktrees --exclude-dir=node_modules --exclude='*.log' --exclude='leak-terms.txt' -- "$term" "${scan_targets[@]}" >/tmp/ai-harness-leak.$$ 2>/dev/null; then
+      echo "leak-scan: blocked private term '$term'" >&2
+      head -20 /tmp/ai-harness-leak.$$ >&2
+      failures=$((failures + 1))
+    fi
+    rm -f /tmp/ai-harness-leak.$$
+  done < "$TERMS_FILE"
+fi
+
+if grep -rInE --exclude-dir=worktrees --exclude-dir=node_modules --exclude='*.log' --exclude='leak-terms.txt' \
+  '(lin_api_[A-Za-z0-9_-]+|figd_[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{20,})' \
+  "${scan_targets[@]}" >/tmp/ai-harness-secret.$$ 2>/dev/null; then
+  echo "leak-scan: blocked token-like secret" >&2
+  head -20 /tmp/ai-harness-secret.$$ >&2
+  failures=$((failures + 1))
+fi
+rm -f /tmp/ai-harness-secret.$$
+
+if [ "$failures" -gt 0 ]; then
+  exit 1
+fi
+
+echo "leak-scan: clean"
